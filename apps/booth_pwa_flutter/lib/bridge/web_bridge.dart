@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:developer' as developer;
 
+import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
@@ -18,6 +19,7 @@ class WebBridge {
   final WebViewController _controller;
   final _printer = PrinterBridgeService();
   final _camera = CameraService();
+  static const _files = MethodChannel('obbel/files');
 
   Future<void> onMessage(String rawMessage) async {
     late final BridgeRequest request;
@@ -105,6 +107,16 @@ class WebBridge {
         // WebView Android tidak bisa download `blob:` URL (<a download>) sama
         // sekali — PWA kirim isi file sebagai base64, dibagikan lewat share
         // sheet Android (Simpan ke Files/Drive, kirim WhatsApp, dst).
+        // Simpan langsung ke folder Download (MainActivity.kt, MediaStore). Gagal (mis. Android 9
+        // ke bawah) dikembalikan sebagai fail: PWA lalu memakai file.share.
+        case 'file.save':
+          await _files.invokeMethod<void>('saveToDownloads', {
+            'fileName': req.payload['fileName'] as String,
+            'mimeType': (req.payload['mimeType'] as String?) ?? 'application/octet-stream',
+            'bytes': base64Decode(req.payload['base64'] as String),
+          });
+          return BridgeResponse.ok(req.id, {'saved': true});
+
         case 'file.share':
           final fileName = req.payload['fileName'] as String;
           final bytes = base64Decode(req.payload['base64'] as String);
