@@ -26,6 +26,7 @@ import {
   ClipboardList,
   Undo2,
   ShieldCheck,
+  FileChartColumn,
 } from "lucide-react";
 
 export interface NavItem {
@@ -110,7 +111,7 @@ export const MAIN_NAV: NavGroup[] = [
         icon: Store,
         children: [
           {
-            label: "Check In-Check Out",
+            label: "Absensi Barista",
             href: "/transaksi-checkin-checkout",
             menu: "CHECKIN_CHECKOUT",
             icon: Fingerprint,
@@ -124,7 +125,7 @@ export const MAIN_NAV: NavGroup[] = [
             bottomBar: false,
           },
           {
-            label: "Kasir",
+            label: "Transaksi Kasir",
             href: "/transaksi-kasir",
             menu: "KASIR",
             icon: Receipt,
@@ -137,15 +138,27 @@ export const MAIN_NAV: NavGroup[] = [
             icon: ClipboardList,
             bottomBar: false,
           },
+        ],
+      },
+    ],
+  },
+  {
+    // Rekap Stok Selisih covers Kirim Stok (Transaksi) and Pengembalian Stok (Transaksi Booth), so it sits in neither.
+    group: "LAPORAN",
+    items: [
+      {
+        label: "Rekap",
+        icon: FileChartColumn,
+        children: [
           {
-            label: "Rekap Stok Selisih",
+            label: "Stok Selisih",
             href: "/laporan/stok-selisih",
             menu: "REKAP_STOK_SELISIH",
             icon: AlertTriangle,
             bottomBar: false,
           },
           {
-            label: "Rekap Pengembalian Stok",
+            label: "Pengembalian Stok",
             href: "/laporan/pengembalian-stok",
             menu: "REKAP_PENGEMBALIAN",
             icon: Undo2,

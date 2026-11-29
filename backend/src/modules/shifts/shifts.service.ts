@@ -879,7 +879,7 @@ export class ShiftsService {
   }
 
   /// Riwayat Absen (Admin) — daftar ShiftSession SELURUH Booth/Petugas untuk
-  /// menu Transaksi Booth → Check In-Check Out, termasuk foto selfie & total
+  /// menu Transaksi Booth → Absensi Barista, termasuk foto selfie & total
   /// cup terjual (dari SaleItem ber-shiftSessionId ini, status PAID).
   async getAdminHistory() {
     const shifts = await this.prisma.shiftSession.findMany({

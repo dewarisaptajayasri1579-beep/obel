@@ -96,7 +96,7 @@ function StokSelisihContent() {
 
   return (
     <div className="space-y-5">
-      <Breadcrumb items={[{ label: "Dashboard", href: "/dashboard" }, { label: "Transaksi Booth" }, { label: "Rekap Stok Selisih" }]} />
+      <Breadcrumb items={[{ label: "Dashboard", href: "/dashboard" }, { label: "Rekap" }, { label: "Stok Selisih" }]} />
 
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="flex items-center gap-3">

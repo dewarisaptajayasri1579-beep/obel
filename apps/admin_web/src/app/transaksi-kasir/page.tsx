@@ -269,7 +269,7 @@ function TransaksiKasirContent() {
 
   return (
     <div className="space-y-5">
-      <Breadcrumb items={[{ label: "Dashboard", href: "/dashboard" }, { label: "Transaksi Booth" }, { label: "Kasir" }]} />
+      <Breadcrumb items={[{ label: "Dashboard", href: "/dashboard" }, { label: "Transaksi Booth" }, { label: "Transaksi Kasir" }]} />
 
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="flex items-center gap-3">
@@ -278,7 +278,7 @@ function TransaksiKasirContent() {
           </div>
           <div>
             <h1 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-fg tracking-tight leading-tight">
-              Transaksi Booth - Kasir
+              Transaksi Booth - Transaksi Kasir
             </h1>
             <p className="text-xs text-slate-500 dark:text-fg-muted font-normal mt-0.5">
               Seluruh transaksi kasir dari semua Booth. Read-only — koreksi lewat Batalkan/Revisi di halaman detail.

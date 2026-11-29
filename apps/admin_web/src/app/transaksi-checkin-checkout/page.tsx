@@ -283,7 +283,7 @@ function TransaksiCheckinCheckoutContent() {
       .getShiftAdminHistory()
       .then(setRows)
       .catch((err) => {
-        toast.error(err instanceof ApiError ? err.message : "Gagal memuat riwayat Check In-Check Out.");
+        toast.error(err instanceof ApiError ? err.message : "Gagal memuat riwayat absensi.");
         setRows([]);
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -324,7 +324,7 @@ function TransaksiCheckinCheckoutContent() {
 
   return (
     <div className="space-y-5">
-      <Breadcrumb items={[{ label: "Dashboard", href: "/dashboard" }, { label: "Transaksi Booth" }, { label: "Check In-Check Out" }]} />
+      <Breadcrumb items={[{ label: "Dashboard", href: "/dashboard" }, { label: "Transaksi Booth" }, { label: "Absensi Barista" }]} />
 
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="flex items-center gap-3">
@@ -333,7 +333,7 @@ function TransaksiCheckinCheckoutContent() {
           </div>
           <div>
             <h1 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-fg tracking-tight leading-tight">
-              Transaksi Booth - Check In-Check Out
+              Transaksi Booth - Absensi Barista
             </h1>
             <p className="text-xs text-slate-500 dark:text-fg-muted font-normal mt-0.5">
               Riwayat absen 4 titik Barista: Berangkat &amp; Kembali di Gudang, Tiba &amp; Check-Out di Booth (foto, jam, jarak).
@@ -608,7 +608,7 @@ function TransaksiCheckinCheckoutContent() {
                 {filtered.length === 0 && (
                   <tr>
                     <td colSpan={11} className="text-center text-slate-500 dark:text-fg-muted py-10 text-xs">
-                      Tidak ada riwayat Check In-Check Out yang cocok.
+                      Tidak ada riwayat absensi yang cocok.
                     </td>
                   </tr>
                 )}

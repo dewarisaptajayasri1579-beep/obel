@@ -112,7 +112,7 @@ export const LAYAR_ADMIN: LayarPanduan[] = [
   {
     kode: "admin-transaksi-checkin-checkout",
     peran: "admin",
-    judul: "Check In-Check Out",
+    judul: "Absensi Barista",
     menu: "CHECKIN_CHECKOUT",
     ringkasan: "Riwayat absen 4 titik Barista: Berangkat, Tiba, Check-Out, dan Kembali, lengkap dengan foto, jam, dan jarak.",
     gambar: [
@@ -146,7 +146,7 @@ export const LAYAR_ADMIN: LayarPanduan[] = [
   {
     kode: "admin-transaksi-kasir",
     peran: "admin",
-    judul: "Kasir",
+    judul: "Transaksi Kasir",
     menu: "KASIR",
     ringkasan: "Seluruh transaksi kasir dari semua Booth, beserta koreksi transaksi.",
     gambar: [

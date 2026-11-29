@@ -28,7 +28,7 @@ export function usePersistedFilter(storageKey: string, defaultValue: string): [s
 }
 
 /** storageKey BERSAMA untuk filter Booth & Petugas di semua menu grup "Transaksi Booth"
- *  (Kasir, Terima Stok, Check In-Check Out) — sengaja SATU kunci yang sama dipakai di
+ *  (Transaksi Kasir, Terima Stok, Absensi Barista) — sengaja SATU kunci yang sama dipakai di
  *  beberapa halaman itu supaya pilihan Booth/Petugas otomatis ikut sama begitu pindah
  *  antar menu dalam grup ini, bukan filter independen per halaman. */
 export const TRANSAKSI_BOOTH_FILTER_KEYS = {

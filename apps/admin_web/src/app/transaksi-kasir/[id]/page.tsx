@@ -247,7 +247,7 @@ function DetailTransaksiKasirContent({ id }: { id: string }) {
         items={[
           { label: "Dashboard", href: "/dashboard" },
           { label: "Transaksi Booth" },
-          { label: "Kasir", href: "/transaksi-kasir" },
+          { label: "Transaksi Kasir", href: "/transaksi-kasir" },
           { label: detail?.saleNo ?? "Detail" },
         ]}
       />
@@ -257,7 +257,7 @@ function DetailTransaksiKasirContent({ id }: { id: string }) {
           <Link
             href="/transaksi-kasir"
             className="w-9 h-9 rounded-xl bg-white dark:bg-surface border border-slate-200/90 dark:border-line shadow-2xs flex items-center justify-center shrink-0 text-slate-600 dark:text-fg-muted hover:text-slate-900 dark:hover:text-fg transition-colors"
-            aria-label="Kembali ke daftar Transaksi Booth - Kasir"
+            aria-label="Kembali ke daftar Transaksi Kasir"
           >
             <ArrowLeft className="w-4 h-4" />
           </Link>
