@@ -926,6 +926,16 @@ export interface SaleListItem {
   isRevised?: boolean
 }
 
+export type PeriodeRiwayat = "HARI_INI" | "MINGGU_INI" | "BULAN_INI"
+
+/// Riwayat Penjualan Barista: ringkasan dihitung server untuk seluruh periode, `rows` 100 terbaru.
+export interface RiwayatPenjualanSaya {
+  boothName: string | null
+  periode: { kode: PeriodeRiwayat; label: string; dari: string; sampai: string }
+  ringkasan: { transaksi: number; omzet: number; cup: number; tunai: number; qris: number }
+  rows: SaleListItem[]
+}
+
 export interface SaleDetailItem {
   productId: string
   productName: string
@@ -1941,6 +1951,17 @@ export const api = {
   getShiftAdminHistory: () => request<ShiftAdminHistoryItem[]>("/shifts/admin-history"),
   getShiftReport: (shiftSessionId: string) => request<ShiftReport>(`/shifts/${shiftSessionId}/report`),
   getShiftSalesSummary: (shiftSessionId: string) => request<ShiftSalesSummary>(`/shifts/${shiftSessionId}/sales-summary`),
+  getRiwayatPenjualanSaya: (periode: PeriodeRiwayat) =>
+    request<RiwayatPenjualanSaya>(`/sales/riwayat-saya?periode=${periode}`),
+  getRiwayatPenjualanPdf: async (periode: PeriodeRiwayat) => {
+    const res = await fetch(`${BASE_URL}/reports/riwayat-penjualan/pdf?periode=${periode}`, {
+      headers: { ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {}) },
+    })
+    if (!res.ok) {
+      throw new ApiError("REPORT_FAILED", "Gagal membuat berkas PDF. Coba lagi sebentar lagi.")
+    }
+    return res.blob()
+  },
   getShiftSalesSummaryPdf: async (shiftSessionId: string) => {
     const res = await fetch(`${BASE_URL}/reports/shift-sales-summary/${shiftSessionId}/pdf`, {
       headers: { ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {}) },

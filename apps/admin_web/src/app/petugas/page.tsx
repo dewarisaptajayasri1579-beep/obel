@@ -20,11 +20,11 @@ import {
   Warehouse,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
-import { api, ApiError, type ActiveShift, type PendingReturnShift, type SaleListItem } from "@/lib/api-client";
+import { api, ApiError, type ActiveShift, type PendingReturnShift } from "@/lib/api-client";
 import { useToast } from "@/components/ui/Toast";
 import { Spinner } from "@/components/ui/Spinner";
 import { RequirePetugasAuth } from "@/components/layout/RequirePetugasAuth";
-import { formatJamJakarta, formatRupiah, startOfTodayJakarta } from "./_lib/format";
+import { formatJamJakarta, formatRupiah } from "./_lib/format";
 import { OBBEL, OBBEL_SCALE } from "./_lib/theme";
 import { gabungNotifikasiStok, useDibacaBarista, useNotifikasiBooth } from "./_lib/notifikasi";
 import { GpsWarning } from "./_components/GpsWarning";
@@ -78,7 +78,7 @@ function HomeContent() {
   // Shift yang sudah Check-Out tapi belum absen Kembali di Gudang (BR-042).
   const [menungguKembali, setMenungguKembali] = useState<PendingReturnShift | null>(null);
   const [loading, setLoading] = useState(true);
-  const [salesHariIni, setSalesHariIni] = useState<SaleListItem[]>([]);
+  const [penjualanHariIni, setPenjualanHariIni] = useState({ cup: 0, omzet: 0 });
 
   useEffect(() => {
     (async () => {
@@ -116,24 +116,20 @@ function HomeContent() {
   const { sudahDibaca } = useDibacaBarista();
   const belumDibaca = gabungNotifikasiStok(notifications).filter((n) => !sudahDibaca(n)).length;
 
-  // Ringkasan Kasir (cup + omzet) di kartu menu Beranda — booth-scoped
-  // otomatis oleh backend (JWT BOOTH_STAFF, sama seperti /petugas/riwayat-
-  // penjualan), disaring ke "hari ini" Asia/Jakarta di sisi klien.
+  // Ringkasan Kasir (cup + omzet) di kartu menu Beranda: ringkasan "Hari Ini" yang sama dengan
+  // Riwayat Penjualan, dihitung server (lingkup booth di token Barista).
   useEffect(() => {
     if (!shift) return;
     api
-      .getSales({ status: "PAID", limit: 100 })
-      .then((res) => {
-        const cutoff = startOfTodayJakarta();
-        setSalesHariIni(res.rows.filter((s) => new Date(s.paidAt ?? s.createdAt) >= cutoff));
-      })
+      .getRiwayatPenjualanSaya("HARI_INI")
+      .then((r) => setPenjualanHariIni({ cup: r.ringkasan.cup, omzet: r.ringkasan.omzet }))
       .catch(() => {
         // Diam-diam gagal — cuma ringkasan di kartu, jangan halangi Beranda.
       });
   }, [shift]);
 
-  const cupTerjualHariIni = salesHariIni.reduce((sum, s) => sum + s.cupCount, 0);
-  const omzetHariIni = salesHariIni.reduce((sum, s) => sum + s.total, 0);
+  const cupTerjualHariIni = penjualanHariIni.cup;
+  const omzetHariIni = penjualanHariIni.omzet;
 
   const stokMasukBaru = notifications.filter((n) => n.id.startsWith("distribution:")).length;
 

@@ -274,4 +274,63 @@ describe('Shift sales summary (e2e)', () => {
     const booth01 = await daftar(tokenBooth01, `&boothId=${boothId}`);
     expect(booth01.rows.map((r) => r.boothName)).not.toContain('E2E Summary Booth');
   });
+
+  // Riwayat Penjualan Barista: ringkasan seluruh periode dari server (bukan jumlah 100 baris di HP), PDF-nya,
+  // dan lingkup yang sama dengan GET /sales.
+  it('summarises the Barista sales history per period on the server and renders it as PDF', async () => {
+    await shiftBaru(); // token ber-booth E2E-SUM
+    type Riwayat = {
+      boothName: string | null;
+      periode: { kode: string; label: string };
+      ringkasan: { transaksi: number; omzet: number; cup: number; tunai: number; qris: number };
+      rows: { total: number; cupCount: number }[];
+    };
+    const riwayat = async (token: string, periode: string) =>
+      (await request(server()).get(`/sales/riwayat-saya?periode=${periode}`).set({ Authorization: `Bearer ${token}` }).expect(200)).body as Riwayat;
+
+    // Pembanding dihitung langsung dari DB: penjualan lunas booth ini sejak 00.00 WIB hari ini, tanpa
+    // versi lama sale yang sudah direvisi (test pertama merevisi satu sale; versi lamanya bisa tetap PAID).
+    const wib = new Date(Date.now() + 7 * 3600_000);
+    const awalHari = new Date(Date.UTC(wib.getUTCFullYear(), wib.getUTCMonth(), wib.getUTCDate()) - 7 * 3600_000);
+    const direvisi = (await prisma.sale.findMany({ where: { revisionOfId: { not: null } }, select: { revisionOfId: true } })).map((r) => r.revisionOfId!);
+    const db = await prisma.sale.findMany({
+      where: { boothId, status: 'PAID', paidAt: { gte: awalHari }, id: { notIn: direvisi } },
+      include: { items: true },
+    });
+    expect(db.length).toBeGreaterThan(0);
+
+    const hari = await riwayat(staffToken, 'HARI_INI');
+    expect(hari.boothName).toBe('E2E Summary Booth');
+    expect(hari.ringkasan).toMatchObject({
+      transaksi: db.length,
+      omzet: db.reduce((n, s) => n + Number(s.total), 0),
+      cup: db.reduce((n, s) => n + s.items.reduce((m, i) => m + i.qty, 0), 0),
+    });
+    expect(hari.ringkasan.tunai + hari.ringkasan.qris).toBe(hari.ringkasan.omzet);
+    expect(hari.rows).toHaveLength(Math.min(100, db.length));
+    // Minggu Ini dan Bulan Ini selalu memuat hari ini; periode tak dikenal = Hari Ini.
+    expect((await riwayat(staffToken, 'MINGGU_INI')).ringkasan.transaksi).toBeGreaterThanOrEqual(db.length);
+    expect((await riwayat(staffToken, 'BULAN_INI')).ringkasan.transaksi).toBeGreaterThanOrEqual(db.length);
+    expect((await riwayat(staffToken, 'SEMUA')).periode.kode).toBe('HARI_INI');
+
+    // Barista lain tanpa booth dan tanpa penjualan: kosong, tanpa nama booth.
+    const tokenLain = (await request(server()).post('/auth/login').send({ username: 'e2e_summary_other', password: 'obbel123' }).expect(200)).body.accessToken as string;
+    expect(await riwayat(tokenLain, 'BULAN_INI')).toMatchObject({ boothName: null, ringkasan: { transaksi: 0, omzet: 0 }, rows: [] });
+
+    // PDF: Barista saja (layar Riwayat milik Barista), berisi semua transaksi periode itu.
+    const pdf = await request(server())
+      .get('/reports/riwayat-penjualan/pdf?periode=HARI_INI')
+      .set(staff())
+      .buffer(true)
+      .parse((res, done) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (c: Buffer) => chunks.push(c));
+        res.on('end', () => done(null, Buffer.concat(chunks)));
+      })
+      .expect(200);
+    expect(pdf.headers['content-type']).toBe('application/pdf');
+    expect((pdf.body as Buffer).subarray(0, 5).toString()).toBe('%PDF-');
+    await request(server()).get('/reports/riwayat-penjualan/pdf').set(admin()).expect(403);
+    await request(server()).get('/sales/riwayat-saya').set(admin()).expect(403);
+  });
 });

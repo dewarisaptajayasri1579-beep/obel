@@ -29,12 +29,3 @@ export function formatDurasi(dariIso: string, sampai: Date): string {
   const menit = menitTotal % 60;
   return `${jam} jam ${menit} menit`;
 }
-
-/// Awal hari ini menurut Asia/Jakarta (00.00 WIB), dinyatakan sebagai instant
-/// UTC — dipakai buat menyaring transaksi "hari ini" di sisi klien tanpa
-/// tergantung timezone browser Petugas.
-export function startOfTodayJakarta(): Date {
-  const now = new Date(Date.now() + 7 * 60 * 60 * 1000);
-  const start = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-  return new Date(start - 7 * 60 * 60 * 1000);
-}

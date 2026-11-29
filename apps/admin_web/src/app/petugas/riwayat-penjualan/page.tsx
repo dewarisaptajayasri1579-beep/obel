@@ -1,13 +1,13 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
-import { Printer } from "lucide-react";
-import { api, ApiError, type SaleListItem } from "@/lib/api-client";
+import React, { useEffect, useState } from "react";
+import { FileDown, Printer, Share2 } from "lucide-react";
+import { api, ApiError, type PeriodeRiwayat, type RiwayatPenjualanSaya, type SaleListItem } from "@/lib/api-client";
 import { useToast } from "@/components/ui/Toast";
 import { Spinner } from "@/components/ui/Spinner";
 import { RequirePetugasAuth } from "@/components/layout/RequirePetugasAuth";
 import { formatRupiah, formatJamJakarta, formatTanggalJakarta } from "../_lib/format";
-import { isNativeBridgeAvailable, printBaris } from "../_lib/native-bridge";
+import { isNativeBridgeAvailable, namaBerkas, printBaris, saveFile, shareFile } from "../_lib/native-bridge";
 import { buatStrukPenjualan, labelMetodeBayar, namaItem } from "@/lib/receipt";
 import { usePerusahaan } from "@/lib/use-perusahaan";
 import { GantiMetodeSheet } from "./GantiMetodeSheet";
@@ -15,25 +15,25 @@ import { GantiMetodeSheet } from "./GantiMetodeSheet";
 import { OBBEL } from "../_lib/theme";
 const GREEN = OBBEL.primaryDark;
 
-type Filter = "HARI_INI" | "MINGGU_INI" | "SEMUA";
-
-function startOfTodayJakarta(): Date {
-  const now = new Date(Date.now() + 7 * 60 * 60 * 1000);
-  const start = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
-  return new Date(start - 7 * 60 * 60 * 1000);
-}
+const PERIODE: [PeriodeRiwayat, string][] = [
+  ["HARI_INI", "Hari Ini"],
+  ["MINGGU_INI", "Minggu Ini"],
+  ["BULAN_INI", "Bulan Ini"],
+];
 
 function RiwayatPenjualanContent() {
   const toast = useToast();
+  const [periode, setPeriode] = useState<PeriodeRiwayat>("HARI_INI");
+  // Ringkasan dari server untuk seluruh periode (bukan dijumlah dari daftar, yang hanya 100 terbaru).
+  const [riwayat, setRiwayat] = useState<RiwayatPenjualanSaya | null>(null);
   const [loading, setLoading] = useState(true);
-  const [sales, setSales] = useState<SaleListItem[]>([]);
-  const [filter, setFilter] = useState<Filter>("HARI_INI");
   // Shift yang sedang berjalan (null kalau belum Check-In): hanya transaksi di
   // shift ini yang metode bayarnya boleh diganti Barista.
   const [shiftAktifId, setShiftAktifId] = useState<string | null>(null);
   const [qrisImageUrl, setQrisImageUrl] = useState<string | null>(null);
   const [gantiMetode, setGantiMetode] = useState<SaleListItem | null>(null);
   const [mencetakId, setMencetakId] = useState<string | null>(null);
+  const [pdfAksi, setPdfAksi] = useState<"unduh" | "bagikan" | null>(null);
   const perusahaan = usePerusahaan();
 
   /// Cetak ulang struk dari data yang tersimpan di server (bukan dari keranjang), diberi penanda
@@ -68,15 +68,20 @@ function RiwayatPenjualanContent() {
     }
   }
 
-  function muatPenjualan() {
+  function muatPenjualan(p: PeriodeRiwayat) {
     return api
-      .getSales({ status: "PAID", limit: 100 })
-      .then((res) => setSales(res.rows))
+      .getRiwayatPenjualanSaya(p)
+      .then(setRiwayat)
       .catch((err) => toast.error(err instanceof ApiError ? err.message : "Gagal memuat riwayat penjualan."));
   }
 
   useEffect(() => {
-    muatPenjualan().finally(() => setLoading(false));
+    setLoading(true);
+    muatPenjualan(periode).finally(() => setLoading(false));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [periode]);
+
+  useEffect(() => {
     api
       .getActiveShift()
       .then(async (shift) => {
@@ -85,20 +90,29 @@ function RiwayatPenjualanContent() {
         setQrisImageUrl(booths.find((b) => b.id === shift.booth.id)?.qrisImageUrl ?? null);
       })
       .catch(() => setShiftAktifId(null));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const filtered = useMemo(() => {
-    if (filter === "SEMUA") return sales;
-    const startToday = startOfTodayJakarta();
-    const cutoff = filter === "HARI_INI" ? startToday : new Date(startToday.getTime() - 6 * 24 * 60 * 60 * 1000);
-    return sales.filter((s) => {
-      const at = s.paidAt ?? s.createdAt;
-      return new Date(at) >= cutoff;
-    });
-  }, [sales, filter]);
+  /// PDF berisi SEMUA transaksi periode ini (dibuat backend), disimpan ke HP atau dibagikan.
+  async function riwayatPdf(aksi: "unduh" | "bagikan") {
+    if (!riwayat) return;
+    setPdfAksi(aksi);
+    try {
+      const blob = await api.getRiwayatPenjualanPdf(periode);
+      const namaFile = namaBerkas(
+        [riwayat.boothName ? `Riwayat Penjualan ${riwayat.boothName}` : "Riwayat Penjualan", riwayat.periode.label],
+        "pdf",
+      );
+      if (aksi === "bagikan") await shareFile(blob, namaFile);
+      else if ((await saveFile(blob, namaFile)) === "saved") toast.success("PDF tersimpan di folder Download.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Gagal membuat PDF riwayat penjualan.");
+    } finally {
+      setPdfAksi(null);
+    }
+  }
 
-  const totalOmzet = filtered.reduce((sum, s) => sum + s.total, 0);
+  const rows = riwayat?.rows ?? [];
+  const ringkasan = riwayat?.ringkasan;
 
   return (
     <div className="min-h-screen bg-[#F7F9F6]">
@@ -107,18 +121,14 @@ function RiwayatPenjualanContent() {
       </div>
 
       <div className="px-4 pt-3 flex gap-2">
-        {([
-          ["HARI_INI", "Hari Ini"],
-          ["MINGGU_INI", "Minggu Ini"],
-          ["SEMUA", "Semua"],
-        ] as [Filter, string][]).map(([key, label]) => (
+        {PERIODE.map(([key, label]) => (
           <button
             key={key}
             type="button"
-            onClick={() => setFilter(key)}
+            onClick={() => setPeriode(key)}
             className="flex-1 rounded-full py-2.5 text-sm font-bold"
             style={
-              filter === key
+              periode === key
                 ? { backgroundColor: GREEN, color: "white" }
                 : { backgroundColor: "white", color: "#475569", border: "1px solid #E2E8F0" }
             }
@@ -134,24 +144,44 @@ function RiwayatPenjualanContent() {
         </div>
       ) : (
         <div className="p-4">
-          <div className="rounded-2xl bg-white border border-slate-200 p-4 flex justify-between items-center mb-4">
+          <div className="rounded-2xl bg-white border border-slate-200 p-4 flex justify-between items-center mb-2.5">
             <div>
               <p className="text-sm text-slate-500">Total Transaksi</p>
-              <p className="font-extrabold text-xl mt-0.5">{filtered.length}</p>
+              <p className="font-extrabold text-xl mt-0.5">{ringkasan?.transaksi ?? 0}</p>
             </div>
             <div className="text-right">
               <p className="text-sm text-slate-500">Total Omzet</p>
               <p className="font-extrabold text-xl mt-0.5" style={{ color: GREEN }}>
-                {formatRupiah(totalOmzet)}
+                {formatRupiah(ringkasan?.omzet ?? 0)}
               </p>
             </div>
           </div>
 
+          <div className="grid grid-cols-2 gap-2 mb-4">
+            {(
+              [
+                ["unduh", "Unduh PDF", FileDown],
+                ["bagikan", "Bagikan PDF", Share2],
+              ] as const
+            ).map(([aksi, label, Icon]) => (
+              <button
+                key={aksi}
+                type="button"
+                onClick={() => riwayatPdf(aksi)}
+                disabled={!ringkasan?.transaksi || pdfAksi !== null}
+                className="flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white py-2.5 text-sm font-bold text-slate-700 disabled:opacity-50"
+              >
+                {pdfAksi === aksi ? <Spinner size="sm" /> : <Icon size={16} />}
+                {label}
+              </button>
+            ))}
+          </div>
+
           <div className="flex flex-col gap-2.5">
-            {filtered.length === 0 && (
+            {rows.length === 0 && (
               <p className="text-base text-slate-500 text-center py-10">Belum ada transaksi pada periode ini.</p>
             )}
-            {filtered.map((s) => (
+            {rows.map((s) => (
               <div key={s.id} className="rounded-xl bg-white border border-slate-200 p-3.5">
                 <div className="flex items-center justify-between">
                   <div>
@@ -184,6 +214,11 @@ function RiwayatPenjualanContent() {
                 </div>
               </div>
             ))}
+            {ringkasan && ringkasan.transaksi > rows.length && (
+              <p className="text-sm text-slate-500 text-center pt-1">
+                Menampilkan {rows.length} transaksi terbaru. PDF memuat semua {ringkasan.transaksi} transaksi.
+              </p>
+            )}
           </div>
         </div>
       )}
@@ -195,7 +230,7 @@ function RiwayatPenjualanContent() {
           onClose={() => setGantiMetode(null)}
           onDone={() => {
             setGantiMetode(null);
-            muatPenjualan();
+            muatPenjualan(periode);
           }}
         />
       )}

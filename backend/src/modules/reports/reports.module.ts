@@ -12,9 +12,11 @@ import { StockHandoversModule } from '../stock-handovers/stock-handovers.module'
 import { CorrectionsModule } from '../corrections/corrections.module';
 import { ShiftsModule } from '../shifts/shifts.module';
 import { ShiftSalesSummaryReportService } from './shift-sales-summary-report.service';
+import { SalesModule } from '../sales/sales.module';
+import { SalesHistoryReportService } from './sales-history-report.service';
 
 @Module({
-  imports: [CompanyProfileModule, StockHandoversModule, CorrectionsModule, ShiftsModule],
+  imports: [CompanyProfileModule, StockHandoversModule, CorrectionsModule, ShiftsModule, SalesModule],
   controllers: [ReportsController],
   providers: [
     ReportsService,
@@ -25,6 +27,7 @@ import { ShiftSalesSummaryReportService } from './shift-sales-summary-report.ser
     SalesReportService,
     StockReturnRecapReportService,
     ShiftSalesSummaryReportService,
+    SalesHistoryReportService,
   ],
 })
 export class ReportsModule {}

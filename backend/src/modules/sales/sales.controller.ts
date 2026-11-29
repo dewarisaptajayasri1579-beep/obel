@@ -10,6 +10,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { RolesGuard } from '../auth/guards/roles.guard';
 import { JwtPayload } from '../auth/jwt-payload.interface';
 import { DomainError } from '../../common/domain-error';
+import { periodeBerjalanDari } from '../../common/jakarta-date';
 import { CreateSaleDto } from './dto/create-sale.dto';
 import { CreateDraftSaleDto } from './dto/create-draft-sale.dto';
 import { PayDraftSaleDto } from './dto/pay-draft-sale.dto';
@@ -97,6 +98,14 @@ export class SalesController {
   @Roles(UserRole.BOOTH_STAFF)
   deleteDraft(@CurrentUser() user: JwtPayload, @Param('id') id: string) {
     return this.salesService.deleteDraft(user, id);
+  }
+
+  /// Riwayat Penjualan Barista (layar Riwayat & kartu Beranda): ringkasan seluruh periode dari server,
+  /// daftar 100 transaksi terbaru. Periode tidak dikenal jatuh ke Hari Ini.
+  @Get('riwayat-saya')
+  @Roles(UserRole.BOOTH_STAFF)
+  riwayatSaya(@CurrentUser() user: JwtPayload, @Query('periode') periode?: string) {
+    return this.salesService.riwayatSaya(user, periodeBerjalanDari(periode), 100);
   }
 
   /// Tab "Riwayat Penjualan" halaman Booth — lihat SalesService.riwayatBooth.

@@ -14,6 +14,8 @@ import { StockDiscrepancyReportService, type FilterLaporanStokSelisih } from './
 import { SalesReportService, type FilterLaporanKasir } from './sales-report.service';
 import { StockReturnRecapReportService, type FilterRekapPengembalian } from './stock-return-recap-report.service';
 import { ShiftSalesSummaryReportService } from './shift-sales-summary-report.service';
+import { SalesHistoryReportService } from './sales-history-report.service';
+import { periodeBerjalanDari } from '../../common/jakarta-date';
 import { Menu } from '../../common/access/menu-access.decorator';
 
 @Controller('reports')
@@ -28,6 +30,7 @@ export class ReportsController {
     private readonly salesReport: SalesReportService,
     private readonly stockReturnRecapReport: StockReturnRecapReportService,
     private readonly shiftSalesSummaryReport: ShiftSalesSummaryReportService,
+    private readonly salesHistoryReport: SalesHistoryReportService,
   ) {}
 
   /// Nama berkas memuat tanggal Asia/Jakarta supaya unduhan berturut-turut
@@ -407,6 +410,22 @@ export class ReportsController {
     res.set({
       'Content-Type': 'application/pdf',
       'Content-Disposition': `inline; filename="${this.namaBerkas('ringkasan-penjualan', 'pdf')}"`,
+    });
+    return new StreamableFile(buffer);
+  }
+
+  /// Riwayat Penjualan Barista (layar Riwayat) sebagai PDF, seluruh transaksi periode itu.
+  @Get('riwayat-penjualan/pdf')
+  @Roles(UserRole.BOOTH_STAFF)
+  async riwayatPenjualanPdf(
+    @Res({ passthrough: true }) res: Response,
+    @CurrentUser() user: JwtPayload,
+    @Query('periode') periode?: string,
+  ) {
+    const buffer = await this.salesHistoryReport.pdf(user, periodeBerjalanDari(periode));
+    res.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `inline; filename="${this.namaBerkas('riwayat-penjualan', 'pdf')}"`,
     });
     return new StreamableFile(buffer);
   }

@@ -86,6 +86,39 @@ export function rangeJakarta(startDateStr: string, endDateStr: string): { awal: 
   };
 }
 
+export type PeriodeBerjalan = 'HARI_INI' | 'MINGGU_INI' | 'BULAN_INI';
+const PERIODE_BERJALAN: PeriodeBerjalan[] = ['HARI_INI', 'MINGGU_INI', 'BULAN_INI'];
+
+/// Query string → periode; yang tidak dikenal (atau kosong) jatuh ke Hari Ini.
+export function periodeBerjalanDari(q?: string): PeriodeBerjalan {
+  return PERIODE_BERJALAN.includes(q as PeriodeBerjalan) ? (q as PeriodeBerjalan) : 'HARI_INI';
+}
+
+/// Periode berjalan Asia/Jakarta sampai akhir hari ini: Hari Ini, Minggu Ini (sejak Senin, sama dengan
+/// filter Dashboard Admin), Bulan Ini. `akhir` eksklusif. `label` untuk PDF dan nama berkas, mis.
+/// "29 Nov 2026", "23 Nov sd 29 Nov 2026", "November 2026".
+export function periodeBerjalanJakarta(
+  periode: PeriodeBerjalan,
+  sekarang: Date = new Date(),
+): { awal: Date; akhir: Date; label: string } {
+  const j = new Date(sekarang.getTime() + JAKARTA_OFFSET_MS);
+  const [y, m, d] = [j.getUTCFullYear(), j.getUTCMonth(), j.getUTCDate()];
+  const senin = d - ((j.getUTCDay() + 6) % 7);
+  const awalWall = periode === 'HARI_INI' ? Date.UTC(y, m, d) : periode === 'MINGGU_INI' ? Date.UTC(y, m, senin) : Date.UTC(y, m, 1);
+  const akhirWall = Date.UTC(y, m, d + 1);
+
+  const fmt = (wall: number, opsi: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat('id-ID', { ...opsi, timeZone: 'UTC' }).format(new Date(wall));
+  const tanggal = (wall: number) => fmt(wall, { day: '2-digit', month: 'short', year: 'numeric' });
+  let label: string;
+  if (periode === 'BULAN_INI') label = fmt(awalWall, { month: 'long', year: 'numeric' });
+  else if (awalWall === Date.UTC(y, m, d)) label = tanggal(awalWall);
+  else if (new Date(awalWall).getUTCFullYear() === y) label = `${fmt(awalWall, { day: '2-digit', month: 'short' })} sd ${tanggal(Date.UTC(y, m, d))}`;
+  else label = `${tanggal(awalWall)} sd ${tanggal(Date.UTC(y, m, d))}`;
+
+  return { awal: new Date(awalWall - JAKARTA_OFFSET_MS), akhir: new Date(akhirWall - JAKARTA_OFFSET_MS), label };
+}
+
 /// Jam Asia/Jakarta untuk pesan ke pengguna, mis. "16.15" (konvensi format UI).
 export function formatJamJakarta(date: Date): string {
   const jakarta = new Date(date.getTime() + JAKARTA_OFFSET_MS);

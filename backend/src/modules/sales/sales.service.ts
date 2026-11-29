@@ -13,7 +13,14 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { DomainError } from '../../common/domain-error';
 import { nomorSekuensialBerikutnya, nomorMovementBerikutnya, nomorMovementBerikutnyaBanyak } from '../../common/doc-no';
 import { effectiveByGroup } from '../../common/effective-version';
-import { batasBulanJakarta, businessDateKeyJakarta, businessDateOf, rangeJakarta } from '../../common/jakarta-date';
+import {
+  batasBulanJakarta,
+  businessDateKeyJakarta,
+  businessDateOf,
+  periodeBerjalanJakarta,
+  rangeJakarta,
+  type PeriodeBerjalan,
+} from '../../common/jakarta-date';
 import { ActivityLogService } from '../../common/activity-log.service';
 import { CorrectionsService } from '../corrections/corrections.service';
 import { ReconciliationCasesService } from '../reconciliation-cases/reconciliation-cases.service';
@@ -51,6 +58,56 @@ function formatRupiah(n: bigint | number): string {
 /// Identitas satu baris sale: produk + varian rasa (kosong untuk produk tanpa varian).
 function kunciBaris(productId: string, variantId?: string | null): string {
   return `${productId}|${variantId ?? ''}`;
+}
+
+/// Relasi yang dibutuhkan satu baris daftar penjualan (GET /sales dan Riwayat Penjualan Barista).
+const INCLUDE_DAFTAR = {
+  booth: true,
+  staff: true,
+  items: true,
+  shiftSession: { include: { shiftTemplate: true } },
+  payments: { where: { status: PaymentStatus.POSTED }, select: { method: true, amount: true } },
+} satisfies Prisma.SaleInclude;
+type SaleDaftar = Prisma.SaleGetPayload<{ include: typeof INCLUDE_DAFTAR }>;
+
+function barisDaftar(s: SaleDaftar) {
+  return {
+    id: s.id,
+    saleNo: s.saleNo,
+    boothName: s.booth.name,
+    staffName: s.staff.fullName,
+    shiftLabel: s.shiftSession.shiftTemplate.name,
+    shiftSessionId: s.shiftSessionId,
+    status: s.status,
+    subtotal: Number(s.subtotal),
+    discount: Number(s.discount),
+    total: Number(s.total),
+    cupCount: s.items.reduce((sum, i) => sum + i.qty, 0),
+    paymentMethod: s.paymentMethod,
+    // Baris Payment aktif (Split = dua baris) — Barista butuh pecahannya saat ganti metode.
+    payments: s.payments.map((p) => ({ method: p.method, amount: Number(p.amount) })),
+    // Harga & total per baris ikut dikirim: cetak ulang struk di Riwayat Penjualan (Barista tidak
+    // boleh membaca GET /sales/:id) memerlukannya.
+    items: s.items.map((item) => ({
+      productId: item.productId,
+      productName: item.productNameSnapshot,
+      variantId: item.variantId,
+      variantName: item.variantNameSnapshot,
+      qty: item.qty,
+      unitPrice: Number(item.unitPrice),
+      lineTotal: Number(item.lineTotal),
+    })),
+    paidAt: s.paidAt,
+    createdAt: s.createdAt,
+    versionNo: s.versionNo,
+    isRevised: s.versionNo > 1,
+  };
+}
+
+/// Lingkup penjualan yang boleh dibaca Barista: booth di tokennya; tanpa booth di token (baru login,
+/// tanpa booth bawaan) hanya penjualannya sendiri.
+function lingkupBarista(user: JwtPayload): Prisma.SaleWhereInput {
+  return user.boothId ? { boothId: user.boothId } : { staffId: user.sub };
 }
 
 @Injectable()
@@ -637,21 +694,14 @@ export class SalesService {
     const page = Math.max(1, params?.page ?? 1);
     const limit = Math.min(100, Math.max(1, params?.limit ?? 20));
 
-    const revisedAway = await this.prisma.sale.findMany({
-      where: { revisionOfId: { not: null } },
-      select: { revisionOfId: true },
-    });
-    const revisedAwayIds = revisedAway.map((r) => r.revisionOfId).filter((id): id is string => !!id);
+    const revisedAwayIds = await this.idSaleYangDirevisi();
 
     const where: Prisma.SaleWhereInput = {
       status: params?.status ?? { in: [SaleStatus.PAID, SaleStatus.VOIDED] },
       ...(revisedAwayIds.length ? { id: { notIn: revisedAwayIds } } : {}),
-      // Barista hanya booth di tokennya; tanpa booth di token (baru login, tanpa booth bawaan) hanya
-      // penjualannya sendiri. Filter boothId/staffId dari query hanya untuk Admin/Owner.
+      // Filter boothId/staffId dari query hanya untuk Admin/Owner.
       ...(user?.role === UserRole.BOOTH_STAFF
-        ? user.boothId
-          ? { boothId: user.boothId }
-          : { staffId: user.sub }
+        ? lingkupBarista(user)
         : {
             ...(params?.boothId ? { boothId: params.boothId } : {}),
             ...(params?.staffId ? { staffId: params.staffId } : {}),
@@ -678,54 +728,54 @@ export class SalesService {
       this.prisma.sale.count({ where }),
       this.prisma.sale.findMany({
         where,
-        include: {
-          booth: true,
-          staff: true,
-          items: true,
-          shiftSession: { include: { shiftTemplate: true } },
-          payments: { where: { status: PaymentStatus.POSTED }, select: { method: true, amount: true } },
-        },
+        include: INCLUDE_DAFTAR,
         orderBy: { createdAt: 'desc' },
         skip: (page - 1) * limit,
         take: limit,
       }),
     ]);
 
+    return { rows: sales.map(barisDaftar), total, page, limit };
+  }
+
+  /// Versi lama sale yang sudah direvisi (mis. Ganti Metode Bayar): bisa tetap berstatus PAID, jadi
+  /// harus dibuang dari daftar dan jumlah supaya tidak terhitung dua kali dengan versi barunya.
+  private async idSaleYangDirevisi(): Promise<string[]> {
+    const revisi = await this.prisma.sale.findMany({ where: { revisionOfId: { not: null } }, select: { revisionOfId: true } });
+    return revisi.map((r) => r.revisionOfId).filter((id): id is string => !!id);
+  }
+
+  /// Riwayat Penjualan Barista (layar Riwayat, kartu Beranda, PDF): penjualan lunas pada periode
+  /// berjalan WIB, dalam lingkup Barista. Ringkasan dihitung database untuk SELURUH periode;
+  /// `batasBaris` hanya membatasi daftar (layar 100 terbaru, PDF semua).
+  async riwayatSaya(user: JwtPayload, periode: PeriodeBerjalan, batasBaris?: number) {
+    const { awal, akhir, label } = periodeBerjalanJakarta(periode);
+    const direvisi = await this.idSaleYangDirevisi();
+    const where: Prisma.SaleWhereInput = {
+      status: SaleStatus.PAID,
+      ...(direvisi.length ? { id: { notIn: direvisi } } : {}),
+      ...lingkupBarista(user),
+      paidAt: { gte: awal, lt: akhir },
+    };
+    const [jumlah, bayar, cup, sales, booth] = await Promise.all([
+      this.prisma.sale.aggregate({ where, _count: true, _sum: { total: true } }),
+      this.prisma.payment.groupBy({ by: ['method'], where: { status: PaymentStatus.POSTED, sale: where }, _sum: { amount: true } }),
+      this.prisma.saleItem.aggregate({ where: { sale: where }, _sum: { qty: true } }),
+      this.prisma.sale.findMany({ where, include: INCLUDE_DAFTAR, orderBy: { paidAt: 'desc' }, take: batasBaris }),
+      user.boothId ? this.prisma.booth.findUnique({ where: { id: user.boothId }, select: { name: true } }) : null,
+    ]);
+    const perMetode = (m: PaymentMethod) => Number(bayar.find((b) => b.method === m)?._sum.amount ?? 0);
     return {
-      rows: sales.map((s) => ({
-        id: s.id,
-        saleNo: s.saleNo,
-        boothName: s.booth.name,
-        staffName: s.staff.fullName,
-        shiftLabel: s.shiftSession.shiftTemplate.name,
-        shiftSessionId: s.shiftSessionId,
-        status: s.status,
-        subtotal: Number(s.subtotal),
-        discount: Number(s.discount),
-        total: Number(s.total),
-        cupCount: s.items.reduce((sum, i) => sum + i.qty, 0),
-        paymentMethod: s.paymentMethod,
-        // Baris Payment aktif (Split = dua baris) — Barista butuh pecahannya saat ganti metode.
-        payments: s.payments.map((p) => ({ method: p.method, amount: Number(p.amount) })),
-        // Harga & total per baris ikut dikirim: cetak ulang struk di Riwayat Penjualan (Barista tidak
-        // boleh membaca GET /sales/:id) memerlukannya.
-        items: s.items.map((item) => ({
-          productId: item.productId,
-          productName: item.productNameSnapshot,
-          variantId: item.variantId,
-          variantName: item.variantNameSnapshot,
-          qty: item.qty,
-          unitPrice: Number(item.unitPrice),
-          lineTotal: Number(item.lineTotal),
-        })),
-        paidAt: s.paidAt,
-        createdAt: s.createdAt,
-        versionNo: s.versionNo,
-        isRevised: s.versionNo > 1,
-      })),
-      total,
-      page,
-      limit,
+      boothName: booth?.name ?? null,
+      periode: { kode: periode, label, dari: awal, sampai: akhir },
+      ringkasan: {
+        transaksi: jumlah._count,
+        omzet: Number(jumlah._sum.total ?? 0),
+        cup: cup._sum.qty ?? 0,
+        tunai: perMetode(PaymentMethod.CASH),
+        qris: perMetode(PaymentMethod.QRIS),
+      },
+      rows: sales.map(barisDaftar),
     };
   }
 

@@ -2,6 +2,7 @@ import {
   businessDateKeyJakarta,
   businessDateOf,
   combineJakartaDateAndTime,
+  periodeBerjalanJakarta,
   startOfDayJakarta,
 } from './jakarta-date';
 
@@ -50,5 +51,35 @@ describe('jakarta-date', () => {
     expect(businessDateOf(pagiJakarta).toISOString()).toBe('2026-03-05T00:00:00.000Z');
     expect(businessDateOf(dinihariJakarta).toISOString()).toBe('2026-03-05T00:00:00.000Z');
     expect(combineJakartaDateAndTime(businessDateOf(pagiJakarta), '08:00').toISOString()).toBe('2026-03-05T01:00:00.000Z');
+  });
+
+  it('periodeBerjalanJakarta: Hari Ini, Minggu Ini since Monday, Bulan Ini, all in Jakarta days', () => {
+    // Minggu 29 Nov 2026 23.30 WIB = 16.30 UTC: masih hari Minggu di Jakarta.
+    const mingguMalam = new Date('2026-11-29T16:30:00.000Z');
+    const hari = periodeBerjalanJakarta('HARI_INI', mingguMalam);
+    expect([hari.awal.toISOString(), hari.akhir.toISOString(), hari.label]).toEqual([
+      '2026-11-28T17:00:00.000Z',
+      '2026-11-29T17:00:00.000Z',
+      '29 Nov 2026',
+    ]);
+    // Minggu (hari ke-7) -> Senin 23 Nov.
+    const minggu = periodeBerjalanJakarta('MINGGU_INI', mingguMalam);
+    expect([minggu.awal.toISOString(), minggu.label]).toEqual(['2026-11-22T17:00:00.000Z', '23 Nov sd 29 Nov 2026']);
+    const bulan = periodeBerjalanJakarta('BULAN_INI', mingguMalam);
+    expect([bulan.awal.toISOString(), bulan.akhir.toISOString(), bulan.label]).toEqual([
+      '2026-10-31T17:00:00.000Z',
+      '2026-11-29T17:00:00.000Z',
+      'November 2026',
+    ]);
+
+    // Senin 30 Nov 00.30 WIB = Minggu 29 Nov 17.30 UTC: sudah hari dan minggu baru di Jakarta.
+    const seninDinihari = new Date('2026-11-29T17:30:00.000Z');
+    expect(periodeBerjalanJakarta('MINGGU_INI', seninDinihari)).toEqual({
+      awal: new Date('2026-11-29T17:00:00.000Z'),
+      akhir: new Date('2026-11-30T17:00:00.000Z'),
+      label: '30 Nov 2026',
+    });
+    // Minggu yang melewati pergantian tahun: Jumat 1 Jan 2027 -> Senin 28 Des 2026.
+    expect(periodeBerjalanJakarta('MINGGU_INI', new Date('2027-01-01T05:00:00.000Z')).label).toBe('28 Des 2026 sd 01 Jan 2027');
   });
 });
