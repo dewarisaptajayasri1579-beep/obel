@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DistributionStatus, RestockRequestStatus, ReturnStatus, SaleStatus, ShiftStatus } from '@prisma/client';
+import { stokShiftTerbuka } from '../booth-stock/booth-stock.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { businessDateKeyJakarta, rangeJakarta, startOfDayJakarta, startOfTodayJakarta } from '../../common/jakarta-date';
 import { resolveStockStatus, StockStatus } from '../../common/stock-status';
@@ -51,6 +52,7 @@ export class DashboardService {
       pendingRestock,
       pendingReturns,
       reconciliationCasesOpen,
+      shiftTerbuka,
     ] = await Promise.all([
       this.prisma.sale.findMany({
         where: { status: SaleStatus.PAID, paidAt: { gte: todayStart } },
@@ -63,6 +65,7 @@ export class DashboardService {
       this.prisma.restockRequest.count({ where: { status: RestockRequestStatus.REQUESTED } }),
       this.prisma.stockReturn.count({ where: { status: ReturnStatus.SUBMITTED } }),
       this.reconciliationCases.countOpen(),
+      stokShiftTerbuka(this.prisma),
     ]);
 
     // Hanya versi efektif (terbaru) per transaction_group_id yang dihitung —
@@ -71,7 +74,9 @@ export class DashboardService {
     const salesToday = effectiveByGroup(salesTodayRaw);
 
     const thresholdByKey = new Map(thresholds.map((t) => [`${t.boothId}:${t.productId}`, t]));
+    // Only booths being worked now: a booth without a shift is at 0 after Check-Out, not running low.
     const lowStockCount = boothStocks.filter((s) => {
+      if (!shiftTerbuka.booths.has(s.boothId) || !shiftTerbuka.dihitung(s)) return false;
       const threshold = thresholdByKey.get(`${s.boothId}:${s.productId}`);
       const minimumQty = threshold?.minimumQty ?? s.product.minimumQty;
       const criticalQty = threshold?.criticalQty ?? s.product.criticalQty;
@@ -115,6 +120,7 @@ export class DashboardService {
       this.prisma.shiftSession.findMany({
         where: { status: { in: [ShiftStatus.OPEN, ShiftStatus.CLOSING] } },
         include: { staff: true, shiftTemplate: true },
+        orderBy: { openedAt: 'asc' },
       }),
       this.prisma.sale.findMany({
         where: { status: SaleStatus.PAID, paidAt: { gte: todayStart } },
@@ -148,7 +154,19 @@ export class DashboardService {
       }),
     ]);
 
+    const shiftTerbuka = await stokShiftTerbuka(this.prisma);
+
+    // openShifts is sorted oldest first, so the map keeps the newest shift: the Barista working now.
     const shiftByBoothId = new Map(openShifts.map((s) => [s.boothId, s]));
+    // Oldest shift per booth still open after 24 hours: someone never checked out. Not "opened
+    // before today", which would flag a Malam shift that crosses midnight.
+    const batasTertinggal = Date.now() - 24 * 60 * 60 * 1000;
+    const shiftTertinggalByBoothId = new Map<string, (typeof openShifts)[number]>();
+    for (const s of openShifts) {
+      if (s.openedAt && s.openedAt.getTime() < batasTertinggal && !shiftTertinggalByBoothId.has(s.boothId)) {
+        shiftTertinggalByBoothId.set(s.boothId, s);
+      }
+    }
     const thresholdByKey = new Map(thresholds.map((t) => [`${t.boothId}:${t.productId}`, t]));
 
     const pendingDistributionByBoothId = new Map<string, { distributionNo: string; sentAt: Date | null; count: number }>();
@@ -198,6 +216,7 @@ export class DashboardService {
 
     return booths.map((booth) => {
       const shift = shiftByBoothId.get(booth.id) ?? null;
+      const tertinggal = shiftTertinggalByBoothId.get(booth.id);
       const boothSales = salesByBoothId.get(booth.id) ?? [];
       const omzetToday = boothSales.reduce(
         (sum, s) => sum + Number(s.total) - s.refunds.reduce((r, ref) => r + Number(ref.amount), 0),
@@ -214,6 +233,7 @@ export class DashboardService {
       const boothStockRows = stocksByBoothId.get(booth.id) ?? [];
       const stockQty = boothStockRows.reduce((sum, s) => sum + s.qtyOnHand, 0);
       const stockStatus = boothStockRows.reduce<StockStatus>((worst, s) => {
+        if (!shiftTerbuka.dihitung(s)) return worst;
         const threshold = thresholdByKey.get(`${booth.id}:${s.productId}`);
         const minimumQty = threshold?.minimumQty ?? s.product.minimumQty;
         const criticalQty = threshold?.criticalQty ?? s.product.criticalQty;
@@ -244,6 +264,7 @@ export class DashboardService {
         staffName: shift?.staff.fullName ?? null,
         shiftLabel: shift?.shiftTemplate.name ?? null,
         shiftStartAt: shift?.openedAt ?? null,
+        shiftTertinggal: tertinggal ? { staffName: tertinggal.staff.fullName, openedAt: tertinggal.openedAt } : null,
         cupSoldToday,
         cupSoldYesterday: cupYesterdayByBoothId.get(booth.id) ?? 0,
         omzetToday,

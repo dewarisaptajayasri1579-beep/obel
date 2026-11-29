@@ -232,6 +232,12 @@ function KartuBooth({ booth, dipilih, onClick }: { booth: BoothAktifCard; dipili
           Kembali Stok Proses
         </div>
       )}
+      {booth.shiftTertinggal && (
+        <div className="flex items-center gap-1 mb-2 px-1.5 py-0.5 rounded-md bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-400 text-[9px] font-bold w-fit">
+          <CalendarClock className="w-2.5 h-2.5" />
+          Belum Check-Out
+        </div>
+      )}
 
       <div className="flex items-center gap-1.5 mb-1">
         <Coffee className="w-3.5 h-3.5 text-slate-400 shrink-0" />
@@ -308,6 +314,19 @@ function PanelDetail({ booth, now, onClose }: { booth: BoothAktifCard; now: Date
         ) : (
           <div className="p-3 rounded-xl bg-slate-50 dark:bg-surface-hover text-xs text-slate-500 dark:text-fg-muted">
             Tidak ada Barista bertugas saat ini.
+          </div>
+        )}
+
+        {booth.shiftTertinggal && (
+          <div className="flex items-center gap-2.5 p-3 rounded-xl bg-amber-50 dark:bg-amber-900/15 border border-amber-100 dark:border-amber-900/30 text-amber-700 dark:text-amber-400">
+            <CalendarClock className="w-4 h-4 shrink-0" />
+            <p className="text-xs font-semibold leading-snug">
+              {booth.shiftTertinggal.staffName} belum Check-Out sejak{" "}
+              {new Intl.DateTimeFormat("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" }).format(
+                new Date(booth.shiftTertinggal.openedAt),
+              )}
+              .
+            </p>
           </div>
         )}
 

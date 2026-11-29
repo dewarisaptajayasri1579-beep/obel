@@ -867,6 +867,8 @@ export interface BoothAktifCard {
   staffName: string | null
   shiftLabel: string | null
   shiftStartAt: string | null
+  /// Oldest shift at this booth still open after 24 hours (someone never checked out).
+  shiftTertinggal: { staffName: string; openedAt: string } | null
   cupSoldToday: number
   cupSoldYesterday: number
   omzetToday: number

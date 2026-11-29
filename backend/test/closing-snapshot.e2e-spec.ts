@@ -145,6 +145,36 @@ describe('Closing snapshot freshness (e2e)', () => {
         checkOutPhotoUrl: 'https://example.com/out.jpg',
       });
 
+  /// Booth Aktif: a booth row at 0 that this shift never received (left over from an earlier
+  /// shift) must not make the card "Habis"; only products the open shift carries count.
+  it('Booth Aktif ignores zero stock rows the open shift never received', async () => {
+    const gudang = await request(server()).get('/warehouse-stock').set(admin()).expect(200);
+    const lainId = (gudang.body as { productId: string }[]).find((r) => r.productId !== productId)!.productId;
+    for (const targetQty of [2, 0]) {
+      await request(server())
+        .post('/stock-adjustments')
+        .set(admin())
+        .send({ idempotencyKey: randomUUID(), locationType: 'BOOTH', boothId, productId: lainId, targetQty, reasonCode: 'DATA_ENTRY_ERROR', reasonNote: 'Booth Aktif status fixture' })
+        .expect(201);
+    }
+    expect(await stokBooth()).toBeGreaterThan(0);
+
+    const kartu = (await request(server()).get('/dashboard/booth-aktif').set(admin()).expect(200)).body.find(
+      (b: { boothId: string }) => b.boothId === boothId,
+    );
+    expect(kartu.shiftSessionId).toBe(shiftSessionId);
+    expect(kartu.stockStatus).not.toBe('Habis');
+
+    // Same rule in both notification feeds.
+    const lainNama = ((await request(server()).get('/catalog').set(staff()).expect(200)).body as { id: string; name: string }[]).find(
+      (p) => p.id === lainId,
+    )!.name;
+    const barista = (await request(server()).get('/notifications').set(staff()).expect(200)).body as { id: string }[];
+    expect(barista.some((n) => n.id.startsWith('lowstock:') && n.id.endsWith(`:${boothId}:${lainId}`))).toBe(false);
+    const bel = (await request(server()).get('/notifications').set(admin()).expect(200)).body as { id: string; message: string }[];
+    expect(bel.find((n) => n.id === `lowstock:${boothId}`)?.message ?? '').not.toContain(lainNama);
+  });
+
   it('reopening the checkout screen refreshes a stale snapshot', async () => {
     const pertama = await mulaiClosing();
     expect(expectedProduk(pertama)).toBe(await stokBooth());

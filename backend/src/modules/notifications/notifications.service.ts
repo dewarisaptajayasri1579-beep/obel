@@ -5,7 +5,7 @@ import type { MenuKey } from '../../common/access/menus';
 import { PrismaService } from '../../prisma/prisma.service';
 import { resolveStockStatus } from '../../common/stock-status';
 import { businessDateOf, startOfTodayJakarta } from '../../common/jakarta-date';
-import { BOOTH_STOCK_TERLIHAT } from '../booth-stock/booth-stock.service';
+import { BOOTH_STOCK_TERLIHAT, stokShiftTerbuka } from '../booth-stock/booth-stock.service';
 
 export interface NotificationItem {
   id: string;
@@ -48,7 +48,7 @@ export class NotificationsService {
   async getAll(): Promise<NotificationItem[]> {
     const items: NotificationItem[] = [];
 
-    const [boothStocks, thresholds, pendingDistributions, pendingRestock, openCases, menungguApprove, pengajuanPulangCepat] =
+    const [boothStocks, thresholds, pendingDistributions, pendingRestock, openCases, menungguApprove, pengajuanPulangCepat, shiftTerbuka] =
       await Promise.all([
         this.prisma.boothStock.findMany({
           where: { ...BOOTH_STOCK_TERLIHAT, booth: { shiftSessions: { some: { status: ShiftStatus.OPEN } } } },
@@ -80,12 +80,14 @@ export class NotificationsService {
           include: { staff: { select: { fullName: true } } },
           orderBy: { grantedAt: 'desc' },
         }),
+        stokShiftTerbuka(this.prisma),
       ]);
 
     type StokBooth = { boothName: string; habis: string[]; kritis: string[]; terakhir: Date };
     const perBooth = new Map<string, StokBooth>();
     const thresholdByKey = new Map(thresholds.map((t) => [`${t.boothId}:${t.productId}`, t]));
     for (const s of boothStocks) {
+      if (!shiftTerbuka.dihitung(s)) continue;
       const th = thresholdByKey.get(`${s.boothId}:${s.productId}`);
       const status = resolveStockStatus(s.qtyOnHand, th?.minimumQty ?? s.product.minimumQty, th?.criticalQty ?? s.product.criticalQty);
       if (status !== 'Kritis' && status !== 'Habis') continue;
@@ -178,7 +180,7 @@ export class NotificationsService {
   async getForBooth(boothId: string): Promise<NotificationItem[]> {
     const items: NotificationItem[] = [];
 
-    const [boothStocks, thresholds, pendingDistributions, myRestockRequests, restockDitolakHariIni] = await Promise.all([
+    const [boothStocks, thresholds, pendingDistributions, myRestockRequests, restockDitolakHariIni, shiftTerbuka] = await Promise.all([
       this.prisma.boothStock.findMany({ where: { boothId, ...BOOTH_STOCK_TERLIHAT }, include: { product: true } }),
       this.prisma.boothStockThreshold.findMany({ where: { boothId } }),
       this.prisma.stockDistribution.findMany({
@@ -196,10 +198,12 @@ export class NotificationsService {
         select: { id: true, requestNo: true, rejectReason: true, updatedAt: true },
         orderBy: { updatedAt: 'desc' },
       }),
+      stokShiftTerbuka(this.prisma, boothId),
     ]);
 
     const thresholdByProduct = new Map(thresholds.map((t) => [t.productId, t]));
     for (const s of boothStocks) {
+      if (!shiftTerbuka.dihitung(s)) continue;
       const th = thresholdByProduct.get(s.productId);
       const status = resolveStockStatus(s.qtyOnHand, th?.minimumQty ?? s.product.minimumQty, th?.criticalQty ?? s.product.criticalQty);
       // Menipis IKUT disertakan (dulu cuma Kritis/Habis) — dipakai badge

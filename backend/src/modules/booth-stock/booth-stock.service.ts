@@ -1,11 +1,37 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, ShiftStatus, StockMovementType } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { resolveStockStatus } from '../../common/stock-status';
 
 export const BOOTH_STOCK_TERLIHAT = {
   OR: [{ product: { active: true } }, { qtyOnHand: { gt: 0 } }],
 } satisfies Prisma.BoothStockWhereInput;
+
+/// Stock status (Booth Aktif, Dashboard, notifications) counts a booth row at 0 only when an OPEN
+/// shift at that booth received the product. Rows left at 0 by earlier shifts (stock returned at
+/// Check-Out) would otherwise flag every new shift as "Habis" from the moment it checks in.
+/// `booths` = booths that have an OPEN/CLOSING shift.
+export async function stokShiftTerbuka(prisma: PrismaService, boothId?: string) {
+  const shifts = await prisma.shiftSession.findMany({
+    where: { status: { in: [ShiftStatus.OPEN, ShiftStatus.CLOSING] }, ...(boothId ? { boothId } : {}) },
+    select: { id: true, boothId: true },
+  });
+  const diterima = await prisma.stockMovement.findMany({
+    where: {
+      movementType: StockMovementType.WAREHOUSE_TO_BOOTH,
+      shiftSessionId: { in: shifts.map((s) => s.id) },
+      toBoothId: { not: null },
+    },
+    select: { toBoothId: true, productId: true },
+    distinct: ['toBoothId', 'productId'],
+  });
+  const dibawa = new Set(diterima.map((m) => `${m.toBoothId}:${m.productId}`));
+  return {
+    booths: new Set(shifts.map((s) => s.boothId)),
+    dihitung: (s: { boothId: string; productId: string; qtyOnHand: number }) =>
+      s.qtyOnHand > 0 || dibawa.has(`${s.boothId}:${s.productId}`),
+  };
+}
 
 @Injectable()
 export class BoothStockService {
