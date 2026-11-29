@@ -244,4 +244,34 @@ describe('Shift sales summary (e2e)', () => {
     const pdfDitolak = await request(server()).get(`/reports/shift-sales-summary/${sid}/pdf`).set({ Authorization: `Bearer ${lain}` }).expect(400);
     expect(pdfDitolak.body.code).toBe('UNAUTHORIZED_BOOTH');
   });
+
+  // Bug 29 Nov: token Barista tanpa booth (baru login, tanpa booth bawaan) melihat penjualan SEMUA booth
+  // di GET /sales (Riwayat Penjualan), dan bisa memilih booth lain lewat ?boothId=.
+  it('scopes the sales list of a Barista to the booth in the token, or to their own sales without one', async () => {
+    type Daftar = { total: number; rows: { boothName: string; staffName: string }[] };
+    const daftar = async (token: string, qs = '') =>
+      (await request(server()).get(`/sales?limit=100${qs}`).set({ Authorization: `Bearer ${token}` }).expect(200)).body as Daftar;
+    // Prasyarat (test sebelumnya): booth ini sudah punya penjualan, kalau tidak test ini tidak membuktikan apa-apa.
+    const diBoothIni = await daftar(adminToken, `&boothId=${boothId}`);
+    expect(diBoothIni.total).toBeGreaterThan(0);
+
+    // Barista lain tanpa booth bawaan: tidak melihat penjualan siapa pun, juga lewat ?boothId=.
+    const LAIN = 'e2e_summary_other';
+    const buat = await request(server()).post('/users').set(admin()).send({ username: LAIN, password: 'obbel123', fullName: 'E2E Summary Other', role: 'BOOTH_STAFF' });
+    if (![201, 400, 409].includes(buat.status)) throw new Error(`create user: ${buat.status} ${JSON.stringify(buat.body)}`);
+    const tokenLain = (await request(server()).post('/auth/login').send({ username: LAIN, password: 'obbel123' }).expect(200)).body.accessToken as string;
+    expect(JSON.parse(Buffer.from(tokenLain.split('.')[1], 'base64url').toString('utf8')).boothId).toBeNull();
+    expect((await daftar(tokenLain)).total).toBe(0);
+    expect((await daftar(tokenLain, `&boothId=${boothId}`)).total).toBe(0);
+
+    // Penjual itu sendiri, token login (tanpa booth): hanya penjualannya sendiri.
+    const milikSendiri = await daftar(staffLoginToken);
+    expect(milikSendiri.total).toBeGreaterThan(0);
+    expect(new Set(milikSendiri.rows.map((r) => r.staffName))).toEqual(new Set(['E2E Summary Staff']));
+
+    // Barista dengan booth di token (seed booth01) tidak bisa membaca booth lain lewat ?boothId=.
+    const tokenBooth01 = (await request(server()).post('/auth/login').send({ username: 'booth01', password: 'obbel123' }).expect(200)).body.accessToken as string;
+    const booth01 = await daftar(tokenBooth01, `&boothId=${boothId}`);
+    expect(booth01.rows.map((r) => r.boothName)).not.toContain('E2E Summary Booth');
+  });
 });

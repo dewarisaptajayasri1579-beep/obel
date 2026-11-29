@@ -646,12 +646,16 @@ export class SalesService {
     const where: Prisma.SaleWhereInput = {
       status: params?.status ?? { in: [SaleStatus.PAID, SaleStatus.VOIDED] },
       ...(revisedAwayIds.length ? { id: { notIn: revisedAwayIds } } : {}),
-      ...(user?.role === UserRole.BOOTH_STAFF && user.boothId
-        ? { boothId: user.boothId }
-        : params?.boothId
-          ? { boothId: params.boothId }
-          : {}),
-      ...(params?.staffId ? { staffId: params.staffId } : {}),
+      // Barista hanya booth di tokennya; tanpa booth di token (baru login, tanpa booth bawaan) hanya
+      // penjualannya sendiri. Filter boothId/staffId dari query hanya untuk Admin/Owner.
+      ...(user?.role === UserRole.BOOTH_STAFF
+        ? user.boothId
+          ? { boothId: user.boothId }
+          : { staffId: user.sub }
+        : {
+            ...(params?.boothId ? { boothId: params.boothId } : {}),
+            ...(params?.staffId ? { staffId: params.staffId } : {}),
+          }),
       ...(params?.dari || params?.sampai
         ? {
             createdAt: {
