@@ -347,6 +347,19 @@ describe('Acceptance criteria AC-01..AC-25 (e2e)', () => {
       .expect(201);
     expect(approved.body.status).toBe('APPROVED');
 
+    // The Admin detail page reloads the request after approving: it must show the distribution, not "Ditolak".
+    const handover = await request(app.getHttpServer())
+      .get(`/stock-handovers/req_${submitted.body.id}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(handover.body).toMatchObject({ id: `dist_${approved.body.distributionId}`, kind: 'distribution', status: 'DIPROSES' });
+    // One approval = one log row (the distribution's own SENT row is folded into APPROVED).
+    const log = await request(app.getHttpServer())
+      .get(`/stock-handovers/dist_${approved.body.distributionId}/activity-log`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(log.body.map((e: { action: string }) => e.action).sort()).toEqual(['APPROVED', 'REQUESTED']);
+
     await request(app.getHttpServer())
       .post(`/distributions/${approved.body.distributionId}/receive`)
       .set('Authorization', `Bearer ${boothToken}`)

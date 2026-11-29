@@ -160,10 +160,16 @@ export class StockHandoversService {
       const realId = this.stripPrefix(id, REQUEST_PREFIX);
       const r = await this.prisma.restockRequest.findUnique({ where: { id: realId }, include: this.requestInclude() });
       if (!r) throw new DomainError('NOT_FOUND', 'Serah Terima Stok tidak ditemukan.');
+      // An approved request lives on as its distribution; mapRequestRow only knows Diajukan/Ditolak.
+      if (r.status === RestockRequestStatus.APPROVED && r.distributionId) {
+        return this.findDistribution(r.distributionId);
+      }
       return this.mapRequestRow(r);
     }
+    return this.findDistribution(this.stripPrefix(id, DISTRIBUTION_PREFIX));
+  }
 
-    const realId = this.stripPrefix(id, DISTRIBUTION_PREFIX);
+  private async findDistribution(realId: string) {
     const d = await this.prisma.stockDistribution.findUnique({ where: { id: realId }, include: this.distributionInclude() });
     if (!d) throw new DomainError('NOT_FOUND', 'Serah Terima Stok tidak ditemukan.');
     const [activeAssignments, jenis, koreksi] = await Promise.all([
@@ -198,7 +204,11 @@ export class StockHandoversService {
       }
     }
 
-    return entries.sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime());
+    // Approving a request writes APPROVED on it and SENT on its new distribution: one action, shown once.
+    const disetujui = entries.some((e) => e.entityType === 'restock_request' && e.action === 'APPROVED');
+    return entries
+      .filter((e) => !(disetujui && e.entityType === 'stock_distribution' && e.action === 'SENT'))
+      .sort((a, b) => b.occurredAt.getTime() - a.occurredAt.getTime());
   }
 
   /// Jalan mundur rantai revisi (`revisionOfId`) supaya riwayat dokumen v2

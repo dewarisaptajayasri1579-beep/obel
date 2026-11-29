@@ -181,7 +181,7 @@ export class DistributionsService {
             action: 'SENT',
             actorId,
             actorName,
-            note: `Dikirim ke Booth ${booth.name}, ${dto.items.length} baris.`,
+            note: `Dikirim ke ${booth.name}, ${dto.items.length} baris.`,
           });
         });
         break;
