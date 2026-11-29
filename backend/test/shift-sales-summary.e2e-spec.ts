@@ -111,6 +111,22 @@ describe('Shift sales summary (e2e)', () => {
   const jual = async (shiftSessionId: string, body: Record<string, unknown>) =>
     (await request(server()).post('/sales').set(staff()).send({ idempotencyKey: randomUUID(), shiftSessionId, ...body }).expect(201)).body as { id: string };
   const ringkasan = async (shiftSessionId: string, token = staff()) => (await request(server()).get(`/shifts/${shiftSessionId}/sales-summary`).set(token).expect(200)).body;
+  const ringkasanPdf = (shiftSessionId: string) =>
+    request(server())
+      .get(`/reports/shift-sales-summary/${shiftSessionId}/pdf`)
+      .buffer(true)
+      .parse((res, done) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (c: Buffer) => chunks.push(c));
+        res.on('end', () => done(null, Buffer.concat(chunks)));
+      });
+  const harapPdf = async (shiftSessionId: string) => {
+    const res = await ringkasanPdf(shiftSessionId).set(staff()).expect(200);
+    expect(res.headers['content-type']).toBe('application/pdf');
+    const isi = res.body as Buffer;
+    expect(isi.subarray(0, 5).toString()).toBe('%PDF-');
+    expect(isi.length).toBeGreaterThan(1000);
+  };
 
   it('sums only the valid sales of the shift: discount, Split on both methods, cancellation vs revision, category and product', async () => {
     const sid = await shiftBaru();
@@ -184,6 +200,9 @@ describe('Shift sales summary (e2e)', () => {
     // Admin boleh membacanya juga (halaman Laporan Kembali).
     expect((await ringkasan(sid, admin())).total).toBe(subtotal - 1000);
 
+    // Versi PDF (tombol Unduh PDF di Check-Out) dibuat dari ringkasan yang sama (dengan diskon dan pembatalan).
+    await harapPdf(sid);
+
     // Rekap Penjualan di laporan shift (layar Check-Out & Setor & Pengembalian Stok) memakai
     // aturan yang sama: versi lama sale yang direvisi tidak ikut terdaftar.
     const laporan = (await request(server()).get(`/shifts/${sid}/report`).set(staff()).expect(200)).body as {
@@ -218,5 +237,11 @@ describe('Shift sales summary (e2e)', () => {
     expect(ditolak.body.code).toBe('UNAUTHORIZED_BOOTH');
     const hilang = await request(server()).get(`/shifts/${randomUUID()}/sales-summary`).set(staff()).expect(400);
     expect(hilang.body.code).toBe('NOT_FOUND');
+
+    // PDF: shift tanpa penjualan tetap jadi; akses sama persis dengan endpoint JSON-nya.
+    await harapPdf(sid);
+    await ringkasanPdf(sid).expect(401);
+    const pdfDitolak = await request(server()).get(`/reports/shift-sales-summary/${sid}/pdf`).set({ Authorization: `Bearer ${lain}` }).expect(400);
+    expect(pdfDitolak.body.code).toBe('UNAUTHORIZED_BOOTH');
   });
 });

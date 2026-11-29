@@ -13,6 +13,7 @@ import { StockHandoverReportService, type FilterLaporanSerahTerima, type StockHa
 import { StockDiscrepancyReportService, type FilterLaporanStokSelisih } from './stock-discrepancy-report.service';
 import { SalesReportService, type FilterLaporanKasir } from './sales-report.service';
 import { StockReturnRecapReportService, type FilterRekapPengembalian } from './stock-return-recap-report.service';
+import { ShiftSalesSummaryReportService } from './shift-sales-summary-report.service';
 import { Menu } from '../../common/access/menu-access.decorator';
 
 @Controller('reports')
@@ -26,6 +27,7 @@ export class ReportsController {
     private readonly stockDiscrepancyReport: StockDiscrepancyReportService,
     private readonly salesReport: SalesReportService,
     private readonly stockReturnRecapReport: StockReturnRecapReportService,
+    private readonly shiftSalesSummaryReport: ShiftSalesSummaryReportService,
   ) {}
 
   /// Nama berkas memuat tanggal Asia/Jakarta supaya unduhan berturut-turut
@@ -387,6 +389,24 @@ export class ReportsController {
     res.set({
       'Content-Type': 'application/pdf',
       'Content-Disposition': `inline; filename="${this.namaBerkas('transaksi-kasir', 'pdf')}"`,
+    });
+    return new StreamableFile(buffer);
+  }
+
+  /// Ringkasan Penjualan satu shift (isi struk "Cetak Ringkasan Penjualan" di Check-Out) sebagai PDF.
+  /// Akses sama dengan GET /shifts/:id/sales-summary: Barista hanya shift miliknya sendiri.
+  @Get('shift-sales-summary/:id/pdf')
+  @Menu(['SETOR_PENGEMBALIAN', 'CHECKIN_CHECKOUT'], AccessLevel.VIEW)
+  @Roles(UserRole.BOOTH_STAFF, UserRole.ADMIN, UserRole.OWNER)
+  async ringkasanPenjualanShiftPdf(
+    @Res({ passthrough: true }) res: Response,
+    @Param('id') id: string,
+    @CurrentUser() user: JwtPayload,
+  ) {
+    const buffer = await this.shiftSalesSummaryReport.pdf(id, user);
+    res.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `inline; filename="${this.namaBerkas('ringkasan-penjualan', 'pdf')}"`,
     });
     return new StreamableFile(buffer);
   }

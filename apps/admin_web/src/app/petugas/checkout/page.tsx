@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { CheckCircle2, Clock, Printer, ReceiptText, type LucideIcon } from "lucide-react";
+import { CheckCircle2, Clock, FileDown, Printer, ReceiptText, Share2, type LucideIcon } from "lucide-react";
 import { api, ApiError, type ActiveShift, type ShiftReport, type ClosingItem } from "@/lib/api-client";
 import { useToast } from "@/components/ui/Toast";
 import { Spinner } from "@/components/ui/Spinner";
@@ -15,8 +15,9 @@ import { QtyStepper } from "../_components/QtyStepper";
 import { AttendanceCapture, type LocationValue } from "../_components/AttendanceCapture";
 import { PanelLokasiDitolak, penolakanDariError, type PenolakanLokasi } from "../_components/LokasiDitolak";
 import { formatRupiah, formatTanggalJakarta, formatJamJakarta, formatDurasi } from "../_lib/format";
-import { isNativeBridgeAvailable, printBaris, stopGpsTracking } from "../_lib/native-bridge";
+import { isNativeBridgeAvailable, namaBerkas, printBaris, saveFile, shareFile, stopGpsTracking } from "../_lib/native-bridge";
 import { buatStrukRingkasanShift } from "@/lib/receipt";
+import { useAuth } from "@/lib/auth-context";
 
 import { OBBEL } from "../_lib/theme";
 const GREEN = OBBEL.primaryDark;
@@ -92,6 +93,7 @@ interface BarisClosing {
 function CheckoutContent() {
   const router = useRouter();
   const toast = useToast();
+  const { session } = useAuth();
   useHidePetugasNav();
 
   const [loading, setLoading] = useState(true);
@@ -105,6 +107,7 @@ function CheckoutContent() {
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [mencetak, setMencetak] = useState(false);
+  const [pdfAksi, setPdfAksi] = useState<"unduh" | "bagikan" | null>(null);
   const [sekarang, setSekarang] = useState(new Date());
   /// Nomor draft transaksi shift ini yang belum dibayar — Check-Out ditolak backend
   /// (PENDING_DRAFTS_EXIST) sampai semuanya dibayar atau dihapus di Kasir.
@@ -209,6 +212,31 @@ function CheckoutContent() {
       toast.error(err instanceof Error ? err.message : "Gagal mencetak ringkasan. Cek printer sudah dipilih & menyala.");
     } finally {
       setMencetak(false);
+    }
+  }
+
+  /// Ringkasan yang sama dengan struk di atas, sebagai PDF (dibuat backend): disimpan ke HP atau dibagikan.
+  async function ringkasanPdf(aksi: "unduh" | "bagikan") {
+    if (!shift) return;
+    setPdfAksi(aksi);
+    try {
+      const blob = await api.getShiftSalesSummaryPdf(shift.shiftSessionId);
+      // Unik per shift (beberapa Barista/shift per hari). Tanggal shift = jadwal mulai di WIB, sama
+      // dengan business_date di backend.
+      const namaFile = namaBerkas(
+        [
+          `Ringkasan Penjualan ${shift.booth.name}`,
+          `${shift.shiftName} ${formatTanggalJakarta(shift.scheduledStartAt)}`,
+          session?.profile.fullName,
+        ],
+        "pdf",
+      );
+      if (aksi === "bagikan") await shareFile(blob, namaFile);
+      else if ((await saveFile(blob, namaFile)) === "saved") toast.success("PDF tersimpan di folder Download.");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Gagal membuat PDF ringkasan.");
+    } finally {
+      setPdfAksi(null);
     }
   }
 
@@ -408,15 +436,27 @@ function CheckoutContent() {
             </div>
           )}
 
-          <button
-            type="button"
-            onClick={cetakRingkasan}
-            disabled={mencetak}
-            className="w-full mb-4 flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white py-3 font-bold text-slate-700 disabled:opacity-50"
-          >
-            {mencetak ? <Spinner size="sm" /> : <Printer size={18} />}
-            Cetak Ringkasan Penjualan
-          </button>
+          <p className="text-base font-bold text-slate-800 mb-2">Ringkasan Penjualan</p>
+          <div className="grid grid-cols-3 gap-2 mb-4">
+            {(
+              [
+                ["Cetak Struk", Printer, cetakRingkasan, mencetak],
+                ["Unduh PDF", FileDown, () => ringkasanPdf("unduh"), pdfAksi === "unduh"],
+                ["Bagikan PDF", Share2, () => ringkasanPdf("bagikan"), pdfAksi === "bagikan"],
+              ] as [string, LucideIcon, () => void, boolean][]
+            ).map(([label, Icon, onClick, sibuk]) => (
+              <button
+                key={label}
+                type="button"
+                onClick={onClick}
+                disabled={sibuk}
+                className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white py-3 text-sm font-bold text-slate-700 disabled:opacity-50"
+              >
+                {sibuk ? <Spinner size="sm" /> : <Icon size={20} />}
+                {label}
+              </button>
+            ))}
+          </div>
 
           {adaSelisih && (
             <div>

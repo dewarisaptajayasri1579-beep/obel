@@ -1941,6 +1941,15 @@ export const api = {
   getShiftAdminHistory: () => request<ShiftAdminHistoryItem[]>("/shifts/admin-history"),
   getShiftReport: (shiftSessionId: string) => request<ShiftReport>(`/shifts/${shiftSessionId}/report`),
   getShiftSalesSummary: (shiftSessionId: string) => request<ShiftSalesSummary>(`/shifts/${shiftSessionId}/sales-summary`),
+  getShiftSalesSummaryPdf: async (shiftSessionId: string) => {
+    const res = await fetch(`${BASE_URL}/reports/shift-sales-summary/${shiftSessionId}/pdf`, {
+      headers: { ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {}) },
+    })
+    if (!res.ok) {
+      throw new ApiError("REPORT_FAILED", "Gagal membuat berkas PDF. Coba lagi sebentar lagi.")
+    }
+    return res.blob()
+  },
   confirmCashDeposit: (shiftSessionId: string, input: { depositedAmount: number; note?: string }) =>
     request<{ status: "PENDING" | "CONFIRMED" | "DISCREPANCY" }>(`/shifts/${shiftSessionId}/cash-deposit/confirm`, {
       method: "POST",

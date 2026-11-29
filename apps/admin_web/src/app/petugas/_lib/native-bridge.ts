@@ -159,15 +159,45 @@ function blobKeBase64(blob: Blob): Promise<string> {
   });
 }
 
-/// WebView Android tidak bisa download `blob:` URL lewat <a download> —
-/// di dalam shell native file dibagikan lewat share sheet Android. Return
-/// false kalau bridge tidak ada (browser biasa): pemanggil pakai download
-/// biasa.
-export async function shareFile(blob: Blob, fileName: string): Promise<boolean> {
-  if (!isNativeBridgeAvailable()) return false;
-  const base64 = await blobKeBase64(blob);
-  await callBridge("file.share", { fileName, mimeType: blob.type || "application/octet-stream", base64 });
-  return true;
+/// Nama berkas yang dibaca orang (WhatsApp, File Manager): bagian-bagian dipisah " - ", karakter
+/// yang dilarang di nama file Android dibuang, spasi ganda dirapikan.
+export function namaBerkas(bagian: (string | null | undefined)[], ext: string): string {
+  const judul = bagian.filter(Boolean).join(" - ");
+  return `${judul.replace(/[\\/:*?"<>|]/g, "").replace(/\s+/g, " ").trim()}.${ext}`;
+}
+
+function unduhDiBrowser(blob: Blob, fileName: string) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = fileName;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+/// Simpan berkas ke HP. WebView Android tidak bisa download `blob:` URL lewat <a download>, jadi di
+/// aplikasi Barista berkas dikirim ke native: APK 1.2.0+ menyimpannya ke folder Download
+/// (`file.save`); APK lama atau Android 9 ke bawah membuka share sheet. Di browser: download biasa.
+/// `"saved"` = sudah ada di folder Download (pemanggil menampilkan konfirmasinya).
+export async function saveFile(blob: Blob, fileName: string): Promise<"saved" | "shared" | "downloaded"> {
+  if (!isNativeBridgeAvailable()) {
+    unduhDiBrowser(blob, fileName);
+    return "downloaded";
+  }
+  const payload = { fileName, mimeType: blob.type || "application/octet-stream", base64: await blobKeBase64(blob) };
+  try {
+    await callBridge("file.save", payload);
+    return "saved";
+  } catch {
+    await callBridge("file.share", payload);
+    return "shared";
+  }
+}
+
+/// Bagikan berkas lewat share sheet Android (WhatsApp, Drive, dst). Di browser: download biasa.
+export async function shareFile(blob: Blob, fileName: string): Promise<void> {
+  if (!isNativeBridgeAvailable()) return unduhDiBrowser(blob, fileName);
+  await callBridge("file.share", { fileName, mimeType: blob.type || "application/octet-stream", base64: await blobKeBase64(blob) });
 }
 
 export interface ReceiptPayload {

@@ -8,7 +8,7 @@ import { Spinner } from "@/components/ui/Spinner";
 import { RequirePetugasAuth } from "@/components/layout/RequirePetugasAuth";
 import { RequireActiveShift, useActiveShift } from "../_components/RequireActiveShift";
 import { formatTanggalJakarta, formatJamJakarta } from "../_lib/format";
-import { shareFile } from "../_lib/native-bridge";
+import { namaBerkas, saveFile } from "../_lib/native-bridge";
 import { OBBEL, OBBEL_SCALE } from "../_lib/theme";
 
 const GREEN = OBBEL.primaryDark;
@@ -90,14 +90,13 @@ function RiwayatStokContent() {
     try {
       const { from, to } = rentangPeriode(periode);
       const blob = await api.getMyStockLedgerExcel({ productId, from, to });
-      const namaFile = `riwayat-stok-${ledger.product.name}.xlsx`;
-      if (await shareFile(blob, namaFile)) return;
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = namaFile;
-      a.click();
-      URL.revokeObjectURL(url);
+      const namaFile = namaBerkas(
+        [`Riwayat Stok ${ledger.product.name}`, shift.booth.name, formatTanggalJakarta(new Date().toISOString())],
+        "xlsx",
+      );
+      if ((await saveFile(blob, namaFile)) === "saved") {
+        toast.success("Excel tersimpan di folder Download.");
+      }
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : "Gagal mengekspor Excel.");
     } finally {
