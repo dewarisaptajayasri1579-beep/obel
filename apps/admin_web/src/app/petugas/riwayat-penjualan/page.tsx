@@ -192,6 +192,22 @@ function RiwayatPenjualanContent() {
                   </div>
                   <p className="font-extrabold text-base">{formatRupiah(s.total)}</p>
                 </div>
+                <div className="mt-2.5 border-t border-slate-100 pt-2 flex flex-col gap-1 text-sm text-slate-600">
+                  {s.items.map((i, idx) => (
+                    <div key={idx} className="flex justify-between gap-3">
+                      <span className="min-w-0">
+                        {i.qty}× {namaItem(i)}
+                      </span>
+                      <span className="shrink-0 tabular-nums">{formatRupiah(i.lineTotal)}</span>
+                    </div>
+                  ))}
+                  {s.discount > 0 && (
+                    <div className="flex justify-between gap-3">
+                      <span>Diskon</span>
+                      <span className="shrink-0 tabular-nums">-{formatRupiah(s.discount)}</span>
+                    </div>
+                  )}
+                </div>
                 <div className="mt-2.5 flex gap-2">
                   <button
                     type="button"
